@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RoozYarDao {
+    @Query("SELECT * FROM daily_tasks ORDER BY date DESC, id DESC")
+    fun observeDaily(): Flow<List<DailyTaskEntity>>
+    @Query("SELECT * FROM study_entries ORDER BY readDate DESC, id DESC")
+    fun observeStudy(): Flow<List<StudyEntryEntity>>
+    @Query("SELECT * FROM exercise_entries ORDER BY exerciseDate DESC, id DESC")
+    fun observeExercise(): Flow<List<ExerciseEntryEntity>>
+
     @Query("SELECT * FROM daily_tasks WHERE date = :date ORDER BY priority ASC, id DESC")
     fun dailyByDate(date: String): Flow<List<DailyTaskEntity>>
 

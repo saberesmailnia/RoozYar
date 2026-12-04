@@ -39,6 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     surface = Color.White
                 )
             ) {
-                RoozYarApp(database)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { RoozYarApp(database) }
             }
         }
     }
@@ -114,16 +122,20 @@ private fun RoozYarApp(database: RoozYarDatabase) {
     var selectedCategory by remember { mutableStateOf("WORK") }
     var selectedStudyKind by remember { mutableStateOf("BOOK") }
     var selectedExerciseType by remember { mutableStateOf("WALKING") }
-    var selectedDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var selectedDate by remember { mutableStateOf(Jalali.today()) }
     var pendingReport by remember { mutableStateOf<ReportRequest?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
 
-    val dailyRows by remember(selectedDate) { dao.dailyByDate(selectedDate) }
+    val dailyRows by remember(selectedDate) { dao.dailyByDate(Jalali.parse(selectedDate)?.toString() ?: "") }
         .collectAsState(initial = emptyList())
     val studyRows by remember(selectedStudyKind) { dao.studyByKind(selectedStudyKind) }
         .collectAsState(initial = emptyList())
     val exerciseRows by remember(selectedExerciseType) { dao.exerciseByType(selectedExerciseType) }
         .collectAsState(initial = emptyList())
+
+    val allDaily by remember { dao.observeDaily() }.collectAsState(initial = emptyList())
+    val allStudy by remember { dao.observeStudy() }.collectAsState(initial = emptyList())
+    val allExercise by remember { dao.observeExercise() }.collectAsState(initial = emptyList())
 
     val pdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -180,6 +192,7 @@ private fun RoozYarApp(database: RoozYarDatabase) {
     Surface(modifier = Modifier.fillMaxSize(), color = PageBg) {
         when (route) {
             "home" -> HomeScreen(
+                daily = allDaily, study = allStudy, exercise = allExercise,
                 onDaily = { route = "daily-status" },
                 onStudy = { route = "study-hub" },
                 onExercise = { route = "exercise-hub" },
@@ -264,32 +277,72 @@ private fun RoozYarApp(database: RoozYarDatabase) {
     }
 }
 
+private data class HomeRecord(val date: String, val key: String, val group: String, val title: String, val detail: String)
+
 @Composable
 private fun HomeScreen(
+    daily: List<DailyTaskEntity>,
+    study: List<StudyEntryEntity>,
+    exercise: List<ExerciseEntryEntity>,
     onDaily: () -> Unit,
     onStudy: () -> Unit,
     onExercise: () -> Unit,
     onReports: () -> Unit,
     onBackup: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    var filter by remember { mutableStateOf("همه") }
+    val records = remember(daily, study, exercise) {
+        (daily.map { HomeRecord(it.date, "d"+it.id, "روزانه", it.title,
+            listOf(categoryLabel(it.category)+" | "+statusLabel(it.status)+" | اولویت "+priorityLabel(it.priority), it.bulletNotes, it.summary).filter { s -> s.isNotBlank() }.joinToString("\n")) } +
+        study.map { HomeRecord(it.readDate, "s"+it.id, "مطالعه", it.topic,
+            listOf(studyKindLabel(it.kind), "نکات مهم: "+it.keyPoints, "سرفصل‌ها: "+it.headings, "خلاصه: "+it.summary).joinToString("\n")) } +
+        exercise.map { HomeRecord(it.exerciseDate, "e"+it.id, "ورزش", exerciseLabel(it.type),
+            "زمان: "+it.durationMinutes+" دقیقه | تعداد: "+it.count+"\n"+it.note) })
+            .sortedByDescending { it.date }
+    }
+    val visible = records.filter { filter == "همه" || it.group == filter }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Spacer(Modifier.height(12.dp))
-        Text("روزیار", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Green)
-        Text("برنامه‌ریزی، ثبت و مرور مسیر پیشرفت روزانه", color = Color.DarkGray)
-        Spacer(Modifier.height(8.dp))
-        HomeCard("📅", "فعالیت روزانه", "اقدامات قابل انجام، انجام‌شده و انجام‌نشده", onDaily)
-        HomeCard("📚", "فعالیت مطالعاتی", "کتاب‌ها، مقالات، جزوات و فایل‌های صوتی", onStudy)
-        HomeCard("🏃", "فعالیت‌های ورزشی", "ثبت زمان و تعداد شش فعالیت ورزشی", onExercise)
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SmallHomeCard("📊", "گزارش‌گیری PDF", onReports, Modifier.weight(1f))
-            SmallHomeCard("💾", "پشتیبان‌گیری", onBackup, Modifier.weight(1f))
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(R.mipmap.ic_launcher), contentDescription = "آیکون روزیار", modifier = Modifier.size(60.dp))
+                Column {
+                    Text("روزیار", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Green)
+                    Text(Jalali.today(), color = Green, fontSize = 15.sp)
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Text("تمام اطلاعات به‌صورت آفلاین روی گوشی ذخیره می‌شوند.", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        item { HomeCard("📅", "فعالیت روزانه", "اقدامات قابل انجام، انجام‌شده و انجام‌نشده", onDaily) }
+        item { HomeCard("📚", "فعالیت مطالعاتی", "کتاب، مقاله، جزوه و صوت", onStudy) }
+        item { HomeCard("🏃", "فعالیت‌های ورزشی", "ثبت زمان و تعداد شش فعالیت ورزشی", onExercise) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallHomeCard("📊", "گزارش‌گیری PDF", onReports, Modifier.weight(1f))
+                SmallHomeCard("💾", "پشتیبان‌گیری", onBackup, Modifier.weight(1f))
+            }
+        }
+        item {
+            Text("تمام گزارش‌ها و فعالیت‌های ثبت‌شده", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Green)
+            Text("روزانه: "+daily.size+"  |  مطالعه: "+study.size+"  |  ورزش: "+exercise.size, color = Color.DarkGray, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("همه", "روزانه", "مطالعه", "ورزش").forEach { label ->
+                    FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(label, fontSize = 11.sp) })
+                }
+            }
+        }
+        if (visible.isEmpty()) item { Text("هنوز فعالیتی در این بخش ثبت نشده است.", color = Color.Gray) }
+        items(visible, key = { it.key }) { record ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(record.group+" | "+Jalali.display(record.date), color = Green, fontSize = 12.sp)
+                    Text(record.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(record.detail, fontSize = 13.sp)
+                }
+            }
+        }
     }
 }
 
@@ -393,7 +446,7 @@ private fun DailyListScreen(
             OutlinedTextField(
                 value = date,
                 onValueChange = onDateChange,
-                label = { Text("تاریخ (YYYY-MM-DD)") },
+                label = { Text("تاریخ شمسی (۱۴۰۵/۰۹/۱۳)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -421,7 +474,7 @@ private fun DailyListScreen(
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(item.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                                    Text(item.date, fontSize = 11.sp, color = Color.DarkGray)
+                                    Text(Jalali.display(item.date), fontSize = 11.sp, color = Color.DarkGray)
                                     Text(priorityLabel(item.priority), modifier = Modifier.padding(start = 10.dp), color = Green, fontSize = 11.sp)
                                     IconButton(onClick = { editing = item; showDialog = true }) { Text("✏️") }
                                     IconButton(onClick = { onDelete(item) }) {
@@ -461,18 +514,18 @@ private fun DailyTaskDialog(
     var title by remember(item?.id) { mutableStateOf(item?.title.orEmpty()) }
     var notes by remember(item?.id) { mutableStateOf(item?.bulletNotes.orEmpty()) }
     var summary by remember(item?.id) { mutableStateOf(item?.summary.orEmpty()) }
-    var date by remember(item?.id) { mutableStateOf(item?.date ?: initialDate) }
+    var date by remember(item?.id) { mutableStateOf(item?.date?.let { Jalali.display(it) } ?: initialDate) }
     var priority by remember(item?.id) { mutableIntStateOf(item?.priority ?: 2) }
     var selectedStatus by remember(item?.id) { mutableStateOf(item?.status ?: status) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ثبت اقدام" else "ویرایش اقدام") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("موضوع") }, singleLine = true)
                 OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات تیتروار") }, minLines = 2)
                 OutlinedTextField(summary, { summary = it }, label = { Text("بیان خلاصه") }, minLines = 2)
-                OutlinedTextField(date, { date = it }, label = { Text("تاریخ YYYY-MM-DD") }, singleLine = true)
+                OutlinedTextField(date, { date = it }, label = { Text("تاریخ شمسی (سال/ماه/روز)") }, singleLine = true)
                 Text("اولویت")
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf(1, 2, 3).forEach { value ->
@@ -493,14 +546,14 @@ private fun DailyTaskDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && date.isNotBlank(),
+                enabled = title.isNotBlank() && Jalali.parse(date) != null,
                 onClick = {
                     onSave(DailyTaskEntity(
                         id = item?.id ?: 0,
                         title = title.trim(),
                         bulletNotes = notes.trim(),
                         summary = summary.trim(),
-                        date = date.trim(),
+                        date = Jalali.parse(date)!!.toString(),
                         category = category,
                         status = selectedStatus,
                         priority = priority
@@ -558,7 +611,7 @@ private fun StudyListScreen(
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(item.topic, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                                    Text(item.readDate, color = Green, fontSize = 11.sp)
+                                    Text(Jalali.display(item.readDate), color = Green, fontSize = 11.sp)
                                     IconButton(onClick = { editing = item; showDialog = true }) { Text("✏️") }
                                     IconButton(onClick = { onDelete(item) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "حذف", tint = Color(0xFFB54444))
@@ -592,7 +645,7 @@ private fun StudyDialog(
     onSave: (StudyEntryEntity) -> Unit
 ) {
     var topic by remember(item?.id) { mutableStateOf(item?.topic.orEmpty()) }
-    var date by remember(item?.id) { mutableStateOf(item?.readDate ?: LocalDate.now().toString()) }
+    var date by remember(item?.id) { mutableStateOf(item?.readDate?.let { Jalali.display(it) } ?: Jalali.today()) }
     var keyPoints by remember(item?.id) { mutableStateOf(item?.keyPoints.orEmpty()) }
     var headings by remember(item?.id) { mutableStateOf(item?.headings.orEmpty()) }
     var summary by remember(item?.id) { mutableStateOf(item?.summary.orEmpty()) }
@@ -600,21 +653,21 @@ private fun StudyDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ثبت ${studyKindLabel(kind)}" else "ویرایش منبع") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 OutlinedTextField(topic, { topic = it }, label = { Text("موضوع") }, singleLine = true)
-                OutlinedTextField(date, { date = it }, label = { Text("تاریخ قرائت YYYY-MM-DD") }, singleLine = true)
+                OutlinedTextField(date, { date = it }, label = { Text("تاریخ قرائت شمسی") }, singleLine = true)
                 OutlinedTextField(keyPoints, { keyPoints = it }, label = { Text("نکات مهم") }, minLines = 2)
                 OutlinedTextField(headings, { headings = it }, label = { Text("سرفصل‌ها") }, minLines = 2)
                 OutlinedTextField(summary, { summary = it }, label = { Text("خلاصه مطلب") }, minLines = 2)
             }
         },
         confirmButton = {
-            TextButton(enabled = topic.isNotBlank() && date.isNotBlank(), onClick = {
+            TextButton(enabled = topic.isNotBlank() && Jalali.parse(date) != null, onClick = {
                 onSave(StudyEntryEntity(
                     id = item?.id ?: 0,
                     kind = kind,
                     topic = topic.trim(),
-                    readDate = date.trim(),
+                    readDate = Jalali.parse(date)!!.toString(),
                     keyPoints = keyPoints.trim(),
                     headings = headings.trim(),
                     summary = summary.trim()
@@ -678,7 +731,7 @@ private fun ExerciseListScreen(
                             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(item.exerciseDate, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Text(Jalali.display(item.exerciseDate), modifier = Modifier.weight(1f), fontSize = 12.sp)
                             Text(item.durationMinutes.toString(), modifier = Modifier.weight(1f), fontSize = 13.sp)
                             Text(item.count.toString(), modifier = Modifier.weight(1f), fontSize = 13.sp)
                             IconButton(onClick = { editing = item; showDialog = true }) { Text("✏️") }
@@ -710,7 +763,7 @@ private fun ExerciseDialog(
     onDismiss: () -> Unit,
     onSave: (ExerciseEntryEntity) -> Unit
 ) {
-    var date by remember(item?.id) { mutableStateOf(item?.exerciseDate ?: LocalDate.now().toString()) }
+    var date by remember(item?.id) { mutableStateOf(item?.exerciseDate?.let { Jalali.display(it) } ?: Jalali.today()) }
     var duration by remember(item?.id) { mutableStateOf(item?.durationMinutes?.takeIf { it > 0 }?.toString().orEmpty()) }
     var count by remember(item?.id) { mutableStateOf(item?.count?.takeIf { it > 0 }?.toString().orEmpty()) }
     var note by remember(item?.id) { mutableStateOf(item?.note.orEmpty()) }
@@ -718,19 +771,19 @@ private fun ExerciseDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت ${exerciseLabel(type)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                OutlinedTextField(date, { date = it }, label = { Text("تاریخ YYYY-MM-DD") }, singleLine = true)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(date, { date = it }, label = { Text("تاریخ شمسی (سال/ماه/روز)") }, singleLine = true)
                 OutlinedTextField(duration, { duration = it }, label = { Text("زمان (دقیقه)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(count, { count = it }, label = { Text("تعداد") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(note, { note = it }, label = { Text("یادداشت (اختیاری)") }, minLines = 2)
             }
         },
         confirmButton = {
-            TextButton(enabled = date.isNotBlank(), onClick = {
+            TextButton(enabled = Jalali.parse(date) != null, onClick = {
                 onSave(ExerciseEntryEntity(
                     id = item?.id ?: 0,
                     type = type,
-                    exerciseDate = date.trim(),
+                    exerciseDate = Jalali.parse(date)!!.toString(),
                     durationMinutes = duration.toIntOrNull() ?: 0,
                     count = count.toIntOrNull() ?: 0,
                     note = note.trim()
@@ -745,7 +798,7 @@ private fun ExerciseDialog(
 private fun ReportsScreen(onBack: () -> Unit, onExport: (ReportRequest) -> Unit) {
     var module by remember { mutableStateOf("DAILY") }
     var period by remember { mutableStateOf("DAY") }
-    var anchor by remember { mutableStateOf(LocalDate.now().toString()) }
+    var anchor by remember { mutableStateOf(Jalali.today()) }
     Column(Modifier.fillMaxSize()) {
         PageHeader("گزارش‌گیری PDF", onBack)
         Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -764,14 +817,14 @@ private fun ReportsScreen(onBack: () -> Unit, onExport: (ReportRequest) -> Unit)
             OutlinedTextField(
                 value = anchor,
                 onValueChange = { anchor = it },
-                label = { Text("تاریخ مرجع (YYYY-MM-DD)") },
+                label = { Text("تاریخ مرجع شمسی") },
                 supportingText = { Text("برای گزارش هفتگی یا ماهانه، یک تاریخ از همان بازه وارد کن.") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                onClick = { onExport(ReportRequest(module, period, anchor)) },
-                enabled = runCatching { LocalDate.parse(anchor); true }.getOrDefault(false),
+                onClick = { onExport(ReportRequest(module, period, Jalali.parse(anchor)!!.toString())) },
+                enabled = Jalali.parse(anchor) != null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("ساخت و ذخیره گزارش PDF")

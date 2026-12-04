@@ -1,6 +1,7 @@
 package com.roozyar.app.report
 
 import android.content.Context
+import com.roozyar.app.Jalali
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -46,16 +47,16 @@ object ReportBuilder {
         val anchor = runCatching { LocalDate.parse(request.anchor) }.getOrElse { LocalDate.now() }
         val (start, end) = when (request.period) {
             "WEEK" -> {
-                val first = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val first = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY))
                 first to first.plusDays(6)
             }
-            "MONTH" -> anchor.withDayOfMonth(1) to anchor.withDayOfMonth(1).plusMonths(1).minusDays(1)
+            "MONTH" -> Jalali.monthRange(anchor)
             else -> anchor to anchor
         }
         val output = mutableListOf(
             request.title,
-            "بازه گزارش: ${start} تا ${end}",
-            "تاریخ تهیه: ${LocalDate.now()}",
+            "بازه گزارش: ${Jalali.display(start)} تا ${Jalali.display(end)}",
+            "تاریخ تهیه: ${Jalali.today()}",
             " "
         )
         val dao = database.dao()
@@ -93,7 +94,7 @@ object ReportBuilder {
 
     private fun dailyLines(number: Int, item: DailyTaskEntity) = listOf(
         "$number. موضوع: ${item.title}",
-        "تاریخ: ${item.date} | دسته: ${categoryLabel(item.category)} | وضعیت: ${statusLabel(item.status)}",
+        "تاریخ: ${Jalali.display(item.date)} | دسته: ${categoryLabel(item.category)} | وضعیت: ${statusLabel(item.status)}",
         "اولویت: ${priorityLabel(item.priority)}",
         "توضیحات تیتروار: ${item.bulletNotes.ifBlank { "—" }}",
         "بیان خلاصه: ${item.summary.ifBlank { "—" }}",
@@ -103,7 +104,7 @@ object ReportBuilder {
     private fun studyLines(number: Int, item: StudyEntryEntity) = listOf(
         "$number. نوع منبع: ${studyKindLabel(item.kind)}",
         "موضوع: ${item.topic}",
-        "تاریخ قرائت: ${item.readDate}",
+        "تاریخ قرائت: ${Jalali.display(item.readDate)}",
         "نکات مهم: ${item.keyPoints.ifBlank { "—" }}",
         "سرفصل‌ها: ${item.headings.ifBlank { "—" }}",
         "خلاصه: ${item.summary.ifBlank { "—" }}",
@@ -112,7 +113,7 @@ object ReportBuilder {
 
     private fun exerciseLines(number: Int, item: ExerciseEntryEntity) = listOf(
         "$number. فعالیت: ${exerciseLabel(item.type)}",
-        "تاریخ: ${item.exerciseDate}",
+        "تاریخ: ${Jalali.display(item.exerciseDate)}",
         "زمان: ${item.durationMinutes} دقیقه | تعداد: ${item.count}",
         "یادداشت: ${item.note.ifBlank { "—" }}",
         " "
