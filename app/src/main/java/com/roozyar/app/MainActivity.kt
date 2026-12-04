@@ -409,23 +409,27 @@ private fun DailyListScreen(
             if (items.isEmpty()) {
                 Text("برای این تاریخ هنوز اقدامی ثبت نشده است.", color = Color.Gray, modifier = Modifier.padding(12.dp))
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+                Row(Modifier.fillMaxWidth().background(PaleGreen).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("موضوع", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("تاریخ", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("اولویت", modifier = Modifier.padding(start = 10.dp), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(" ", modifier = Modifier.padding(horizontal = 22.dp))
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(items, key = { it.id }) { item ->
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Text("اولویت ${priorityLabel(item.priority)}", color = Green, fontSize = 11.sp)
-                                    IconButton(onClick = { editing = item; showDialog = true }) {
-                                        Text("✏️")
-                                    }
+                                    Text(item.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                    Text(item.date, fontSize = 11.sp, color = Color.DarkGray)
+                                    Text(priorityLabel(item.priority), modifier = Modifier.padding(start = 10.dp), color = Green, fontSize = 11.sp)
+                                    IconButton(onClick = { editing = item; showDialog = true }) { Text("✏️") }
                                     IconButton(onClick = { onDelete(item) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "حذف", tint = Color(0xFFB54444))
                                     }
                                 }
-                                if (item.bulletNotes.isNotBlank()) Text("• ${item.bulletNotes}", fontSize = 13.sp)
-                                if (item.summary.isNotBlank()) Text(item.summary, color = Color.DarkGray, fontSize = 13.sp)
-                                Text("${item.date}  |  ${categoryLabel(item.category)}", color = Color.Gray, fontSize = 11.sp)
+                                if (item.bulletNotes.isNotBlank()) Text("توضیحات تیتروار: ${item.bulletNotes}", fontSize = 12.sp)
+                                if (item.summary.isNotBlank()) Text("بیان خلاصه: ${item.summary}", color = Color.DarkGray, fontSize = 12.sp)
                             }
                         }
                     }
@@ -459,6 +463,7 @@ private fun DailyTaskDialog(
     var summary by remember(item?.id) { mutableStateOf(item?.summary.orEmpty()) }
     var date by remember(item?.id) { mutableStateOf(item?.date ?: initialDate) }
     var priority by remember(item?.id) { mutableIntStateOf(item?.priority ?: 2) }
+    var selectedStatus by remember(item?.id) { mutableStateOf(item?.status ?: status) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ثبت اقدام" else "ویرایش اقدام") },
@@ -474,6 +479,16 @@ private fun DailyTaskDialog(
                         FilterChip(selected = priority == value, onClick = { priority = value }, label = { Text(priorityLabel(value)) })
                     }
                 }
+                Text("وضعیت اقدام")
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("PLANNED", "DONE", "MISSED").forEach { value ->
+                        FilterChip(
+                            selected = selectedStatus == value,
+                            onClick = { selectedStatus = value },
+                            label = { Text(statusLabel(value)) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -487,7 +502,7 @@ private fun DailyTaskDialog(
                         summary = summary.trim(),
                         date = date.trim(),
                         category = category,
-                        status = status,
+                        status = selectedStatus,
                         priority = priority
                     ))
                 }
@@ -532,21 +547,26 @@ private fun StudyListScreen(
             if (items.isEmpty()) {
                 Text("هنوز موردی ثبت نشده است.", color = Color.Gray)
             } else {
+                Row(Modifier.fillMaxWidth().background(PaleGreen).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("موضوع", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("تاریخ قرائت", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(" ", modifier = Modifier.padding(horizontal = 22.dp))
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(items, key = { it.id }) { item ->
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.topic, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Text(item.topic, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                    Text(item.readDate, color = Green, fontSize = 11.sp)
                                     IconButton(onClick = { editing = item; showDialog = true }) { Text("✏️") }
                                     IconButton(onClick = { onDelete(item) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "حذف", tint = Color(0xFFB54444))
                                     }
                                 }
-                                Text("تاریخ قرائت: ${item.readDate}", color = Green, fontSize = 12.sp)
-                                if (item.keyPoints.isNotBlank()) Text("نکات مهم: ${item.keyPoints}", fontSize = 13.sp)
-                                if (item.headings.isNotBlank()) Text("سرفصل‌ها: ${item.headings}", fontSize = 13.sp)
-                                if (item.summary.isNotBlank()) Text("خلاصه: ${item.summary}", fontSize = 13.sp, color = Color.DarkGray)
+                                if (item.keyPoints.isNotBlank()) Text("نکات مهم: ${item.keyPoints}", fontSize = 12.sp)
+                                if (item.headings.isNotBlank()) Text("سرفصل‌ها: ${item.headings}", fontSize = 12.sp)
+                                if (item.summary.isNotBlank()) Text("خلاصه: ${item.summary}", fontSize = 12.sp, color = Color.DarkGray)
                             }
                         }
                     }
