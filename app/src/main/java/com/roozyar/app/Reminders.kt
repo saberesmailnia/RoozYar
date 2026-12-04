@@ -113,10 +113,10 @@ object Reminders {
         d.forEach{cancel(c,"daily",it.id)};s.forEach{cancel(c,"study",it.id)};e.forEach{cancel(c,"exercise",it.id)}
         reschedule(c,db)
     }
-    fun notification(c:Context,title:String,playing:Boolean):Notification {
+    fun notification(c:Context,title:String,playing:Boolean,fallbackSound:Boolean = !playing):Notification {
         val manager=c.getSystemService(NotificationManager::class.java)
-        val channel=NotificationChannel(if(playing)CHANNEL else FALLBACK,if(playing)"آلارم روزیار" else "یادآوری روزیار",NotificationManager.IMPORTANCE_HIGH)
-        if(playing)channel.setSound(null,null)
+        val channel=NotificationChannel(if(playing || !fallbackSound)CHANNEL else FALLBACK,if(playing)"آلارم روزیار" else "یادآوری روزیار",NotificationManager.IMPORTANCE_HIGH)
+        if(playing || !fallbackSound)channel.setSound(null,null)
         else channel.setSound(RingtoneManagerUri(),AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
         manager.createNotificationChannel(channel)
         val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -150,7 +150,8 @@ class AlarmSoundService:Service(){
         startForeground(4201,Reminders.notification(this,intent?.getStringExtra("title")?:"زمان یادآوری",true))
         handler.removeCallbacksAndMessages(null);player?.release()
         player=runCatching { Reminders.play(this).also{it.start()} }.getOrNull()
-        handler.postDelayed({stopSelf()},60000)
+        val title=intent?.getStringExtra("title")?:"زمان یادآوری"
+        handler.postDelayed({ stopForeground(STOP_FOREGROUND_REMOVE); runCatching { getSystemService(NotificationManager::class.java).notify(4202,Reminders.notification(this,title,false,false)) }; stopSelf() },60000)
         return START_NOT_STICKY
     }
     override fun onDestroy(){handler.removeCallbacksAndMessages(null);player?.release();player=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}

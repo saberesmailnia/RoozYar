@@ -19,6 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import android.util.Base64
 import java.security.SecureRandom
@@ -32,6 +37,8 @@ import kotlinx.coroutines.withContext
 object AppSecurity {
     private fun prefs(c: Context) = c.getSharedPreferences("roozyar_security", Context.MODE_PRIVATE)
     fun enabled(c: Context) = prefs(c).contains("hash")
+    fun autoLock(c: Context) = prefs(c).getBoolean("autoLock", true)
+    fun setAutoLock(c: Context, value:Boolean) { prefs(c).edit().putBoolean("autoLock",value).apply() }
     private fun derive(pass:String, salt:ByteArray):ByteArray {
         val spec = PBEKeySpec(pass.toCharArray(),salt,210000,256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded } finally { spec.clearPassword() }
@@ -62,27 +69,51 @@ private object SessionLock { var locked by mutableStateOf(false) }
 @Composable
 fun PasswordGate(content:@Composable ()->Unit) {
     val context=LocalContext.current
-    val scope=rememberCoroutineScope()
+    val owner=LocalLifecycleOwner.current
     var startup by remember { mutableStateOf(AppSecurity.enabled(context)) }
-    if(startup || SessionLock.locked) {
-        var pass by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
-            Text("ورود به روزیار",style=MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(pass,{pass=it;error=""},label={Text("رمز عبور")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-            Button(enabled=pass.isNotEmpty()&&!busy,onClick={
-                busy=true
-                scope.launch {
-                    val ok=withContext(Dispatchers.Default){AppSecurity.attempt(context,pass)}
-                    busy=false
-                    if(ok){startup=false;SessionLock.locked=false}
-                    else {pass=""; val seconds=AppSecurity.remaining(context); error=if(seconds>0) "پس از "+seconds+" ثانیه دوباره امتحان کنید." else "رمز نادرست است."}
-                }
-            },modifier=Modifier.fillMaxWidth()){Text("ورود")}
+    DisposableEffect(owner,context) {
+        var stopped=false
+        val observer=LifecycleEventObserver { _,event ->
+            if(event==Lifecycle.Event.ON_STOP) stopped=true
+            if(event==Lifecycle.Event.ON_START && stopped) {
+                stopped=false
+                if(AppSecurity.enabled(context)&&AppSecurity.autoLock(context)) SessionLock.locked=true
+            }
         }
-    } else content()
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if(startup) {
+        UnlockScreen { startup=false;SessionLock.locked=false }
+    } else {
+        content()
+        if(SessionLock.locked) Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false,usePlatformDefaultWidth=false)) {
+            Surface(modifier=Modifier.fillMaxSize()) { UnlockScreen { SessionLock.locked=false } }
+        }
+    }
+}
+
+@Composable
+private fun UnlockScreen(onUnlock:()->Unit) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var pass by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
+        Text("ورود به روزیار",style=MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(pass,{pass=it;error=""},label={Text("رمز عبور")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+        Button(enabled=pass.isNotEmpty()&&!busy,onClick={
+            busy=true
+            scope.launch {
+                val ok=withContext(Dispatchers.Default){AppSecurity.attempt(context,pass)}
+                busy=false
+                if(ok)onUnlock()
+                else {pass=""; val seconds=AppSecurity.remaining(context); error=if(seconds>0) "پس از "+seconds+" ثانیه دوباره امتحان کنید." else "رمز نادرست است."}
+            }
+        },modifier=Modifier.fillMaxWidth()){Text("ورود")}
+    }
 }
 
 @Composable
@@ -93,6 +124,7 @@ fun SettingsScreen(onBack:()->Unit) {
     var volume by remember { mutableFloatStateOf(prefs.getFloat("volume",0.8f)) }
     var sound by remember { mutableStateOf(prefs.getString("soundName","صدای پیش‌فرض") ?: "صدای پیش‌فرض") }
     var enabled by remember { mutableStateOf(AppSecurity.enabled(c)) }
+    var autoLock by remember { mutableStateOf(AppSecurity.autoLock(c)) }
     var action by remember { mutableStateOf("") }
     val audio=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null) scope.launch {
@@ -121,10 +153,11 @@ fun SettingsScreen(onBack:()->Unit) {
         Text(if(enabled) "رمز عبور فعال است" else "رمز عبور غیرفعال است")
         Button(onClick={action=if(enabled)"change" else "enable"},modifier=Modifier.fillMaxWidth()){Text(if(enabled)"تغییر رمز عبور" else "فعال‌کردن رمز عبور")}
         if(enabled){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){ Text("قفل خودکار پس از خروج"); Switch(checked=autoLock,onCheckedChange={autoLock=it;AppSecurity.setAutoLock(c,it)}) }
             OutlinedButton(onClick={action="remove"},modifier=Modifier.fillMaxWidth()){Text("غیرفعال‌کردن رمز عبور")}
             OutlinedButton(onClick={SessionLock.locked=true},modifier=Modifier.fillMaxWidth()){Text("قفل کردن برنامه")}
         }
-        Text("رمز در آغاز مجدد برنامه درخواست می‌شود. در صورت فراموشی رمز، بازیابی خودکار وجود ندارد. فایل پشتیبان را در محل امن نگه دارید.",style=MaterialTheme.typography.bodySmall)
+        Text("رمز در آغاز مجدد برنامه و در صورت فعال بودن قفل خودکار، پس از خروج از برنامه درخواست می‌شود. در صورت فراموشی رمز، بازیابی خودکار وجود ندارد. فایل پشتیبان را در محل امن نگه دارید.",style=MaterialTheme.typography.bodySmall)
     }
     if(action.isNotEmpty()){
         var old by remember(action){mutableStateOf("")}
