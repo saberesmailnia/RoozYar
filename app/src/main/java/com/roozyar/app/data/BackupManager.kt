@@ -24,7 +24,7 @@ object BackupManager {
                 .put("date", item.date)
                 .put("category", item.category)
                 .put("status", item.status)
-                .put("priority", item.priority))
+                .put("priority", item.priority).put("alarmAt", item.alarmAt))
         }
         val study = JSONArray()
         dao.allStudy().forEach { item ->
@@ -35,7 +35,7 @@ object BackupManager {
                 .put("readDate", item.readDate)
                 .put("keyPoints", item.keyPoints)
                 .put("headings", item.headings)
-                .put("summary", item.summary))
+                .put("summary", item.summary).put("alarmAt", item.alarmAt))
         }
         val exercise = JSONArray()
         dao.allExercise().forEach { item ->
@@ -45,7 +45,7 @@ object BackupManager {
                 .put("exerciseDate", item.exerciseDate)
                 .put("durationMinutes", item.durationMinutes)
                 .put("count", item.count)
-                .put("note", item.note))
+                .put("note", item.note).put("alarmAt", item.alarmAt))
         }
         root.put("dailyTasks", daily)
             .put("studyEntries", study)
@@ -80,7 +80,8 @@ object BackupManager {
                 date = item.optString("date"),
                 category = item.optString("category", "PERSONAL"),
                 status = item.optString("status", "PLANNED"),
-                priority = item.optInt("priority", 2)
+                priority = item.optInt("priority", 2),
+                alarmAt = item.optLong("alarmAt")
             )
         }
 
@@ -95,7 +96,8 @@ object BackupManager {
                 readDate = item.optString("readDate"),
                 keyPoints = item.optString("keyPoints"),
                 headings = item.optString("headings"),
-                summary = item.optString("summary")
+                summary = item.optString("summary"),
+                alarmAt = item.optLong("alarmAt")
             )
         }
 
@@ -109,7 +111,8 @@ object BackupManager {
                 exerciseDate = item.optString("exerciseDate"),
                 durationMinutes = item.optInt("durationMinutes"),
                 count = item.optInt("count"),
-                note = item.optString("note")
+                note = item.optString("note"),
+                alarmAt = item.optLong("alarmAt")
             )
         }
 

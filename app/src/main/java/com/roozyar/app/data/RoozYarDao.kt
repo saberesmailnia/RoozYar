@@ -27,7 +27,7 @@ interface RoozYarDao {
     suspend fun allDaily(): List<DailyTaskEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveDaily(item: DailyTaskEntity)
+    suspend fun saveDaily(item: DailyTaskEntity): Long
 
     @Delete
     suspend fun deleteDaily(item: DailyTaskEntity)
@@ -48,7 +48,7 @@ interface RoozYarDao {
     suspend fun allStudy(): List<StudyEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveStudy(item: StudyEntryEntity)
+    suspend fun saveStudy(item: StudyEntryEntity): Long
 
     @Delete
     suspend fun deleteStudy(item: StudyEntryEntity)
@@ -69,7 +69,7 @@ interface RoozYarDao {
     suspend fun allExercise(): List<ExerciseEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveExercise(item: ExerciseEntryEntity)
+    suspend fun saveExercise(item: ExerciseEntryEntity): Long
 
     @Delete
     suspend fun deleteExercise(item: ExerciseEntryEntity)

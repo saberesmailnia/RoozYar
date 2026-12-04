@@ -1,5 +1,6 @@
 package com.roozyar.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -12,7 +13,8 @@ data class DailyTaskEntity(
     val date: String,
     val category: String,
     val status: String,
-    val priority: Int = 2
+    val priority: Int = 2,
+    @ColumnInfo(defaultValue = "0") val alarmAt: Long = 0
 )
 
 @Entity(tableName = "study_entries")
@@ -23,7 +25,8 @@ data class StudyEntryEntity(
     val readDate: String,
     val keyPoints: String = "",
     val headings: String = "",
-    val summary: String = ""
+    val summary: String = "",
+    @ColumnInfo(defaultValue = "0") val alarmAt: Long = 0
 )
 
 @Entity(tableName = "exercise_entries")
@@ -33,5 +36,6 @@ data class ExerciseEntryEntity(
     val exerciseDate: String,
     val durationMinutes: Int = 0,
     val count: Int = 0,
-    val note: String = ""
+    val note: String = "",
+    @ColumnInfo(defaultValue = "0") val alarmAt: Long = 0
 )

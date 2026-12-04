@@ -91,11 +91,8 @@ private val PageBg = Color(0xFFF5F8F5)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val database = Room.databaseBuilder(
-            applicationContext,
-            RoozYarDatabase::class.java,
-            "roozyar.db"
-        ).build()
+        val database = com.roozyar.app.data.DatabaseProvider.get(applicationContext)
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -105,7 +102,7 @@ class MainActivity : ComponentActivity() {
                     surface = Color.White
                 )
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { RoozYarApp(database) }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { PasswordGate { RoozYarApp(database) } }
             }
         }
     }
@@ -179,7 +176,7 @@ private fun RoozYarApp(database: RoozYarDatabase) {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    withContext(Dispatchers.IO) { BackupManager.restore(context, uri, database) }
+                    withContext(Dispatchers.IO) { Reminders.restoreBackup(context, uri, database) }
                 }.onSuccess {
                     Toast.makeText(context, "بازیابی اطلاعات با موفقیت انجام شد.", Toast.LENGTH_LONG).show()
                 }.onFailure {
@@ -197,7 +194,8 @@ private fun RoozYarApp(database: RoozYarDatabase) {
                 onStudy = { route = "study-hub" },
                 onExercise = { route = "exercise-hub" },
                 onReports = { route = "reports" },
-                onBackup = { route = "backup" }
+                onBackup = { route = "backup" },
+                onSettings = { route = "settings" }
             )
             "daily-status" -> DailyStatusScreen(
                 onBack = { route = "home" },
@@ -215,8 +213,8 @@ private fun RoozYarApp(database: RoozYarDatabase) {
                 category = selectedCategory,
                 items = dailyRows.filter { it.status == selectedStatus && it.category == selectedCategory },
                 onBack = { route = "daily-category" },
-                onSave = { item -> scope.launch { dao.saveDaily(item) } },
-                onDelete = { item -> scope.launch { dao.deleteDaily(item) } }
+                onSave = { item -> scope.launch { val id = dao.saveDaily(item); Reminders.schedule(context, "daily", id, item.alarmAt, item.title) } },
+                onDelete = { item -> scope.launch { dao.deleteDaily(item); Reminders.cancel(context, "daily", item.id) } }
             )
             "study-hub" -> StudyHubScreen(
                 onBack = { route = "home" },
@@ -226,8 +224,8 @@ private fun RoozYarApp(database: RoozYarDatabase) {
                 kind = selectedStudyKind,
                 items = studyRows,
                 onBack = { route = "study-hub" },
-                onSave = { item -> scope.launch { dao.saveStudy(item) } },
-                onDelete = { item -> scope.launch { dao.deleteStudy(item) } }
+                onSave = { item -> scope.launch { val id = dao.saveStudy(item); Reminders.schedule(context, "study", id, item.alarmAt, item.topic) } },
+                onDelete = { item -> scope.launch { dao.deleteStudy(item); Reminders.cancel(context, "study", item.id) } }
             )
             "exercise-hub" -> ExerciseHubScreen(
                 onBack = { route = "home" },
@@ -237,8 +235,8 @@ private fun RoozYarApp(database: RoozYarDatabase) {
                 type = selectedExerciseType,
                 items = exerciseRows,
                 onBack = { route = "exercise-hub" },
-                onSave = { item -> scope.launch { dao.saveExercise(item) } },
-                onDelete = { item -> scope.launch { dao.deleteExercise(item) } }
+                onSave = { item -> scope.launch { val id = dao.saveExercise(item); Reminders.schedule(context, "exercise", id, item.alarmAt, exerciseLabel(item.type)) } },
+                onDelete = { item -> scope.launch { dao.deleteExercise(item); Reminders.cancel(context, "exercise", item.id) } }
             )
             "reports" -> ReportsScreen(
                 onBack = { route = "home" },
@@ -247,6 +245,7 @@ private fun RoozYarApp(database: RoozYarDatabase) {
                     pdfLauncher.launch("RoozYar_${request.module}_${request.period}_${request.anchor}.pdf")
                 }
             )
+            "settings" -> SettingsScreen(onBack = { route = "home" })
             "backup" -> BackupScreen(
                 onBack = { route = "home" },
                 onBackup = {
@@ -288,7 +287,8 @@ private fun HomeScreen(
     onStudy: () -> Unit,
     onExercise: () -> Unit,
     onReports: () -> Unit,
-    onBackup: () -> Unit
+    onBackup: () -> Unit,
+    onSettings: () -> Unit
 ) {
     var filter by remember { mutableStateOf("همه") }
     val records = remember(daily, study, exercise) {
@@ -315,6 +315,7 @@ private fun HomeScreen(
                 }
             }
         }
+        item { HomeCard("⚙️", "تنظیمات", "آلارم، صدا و رمز عبور", onSettings) }
         item { HomeCard("📅", "فعالیت روزانه", "اقدامات قابل انجام، انجام‌شده و انجام‌نشده", onDaily) }
         item { HomeCard("📚", "فعالیت مطالعاتی", "کتاب، مقاله، جزوه و صوت", onStudy) }
         item { HomeCard("🏃", "فعالیت‌های ورزشی", "ثبت زمان و تعداد شش فعالیت ورزشی", onExercise) }
@@ -517,6 +518,7 @@ private fun DailyTaskDialog(
     var date by remember(item?.id) { mutableStateOf(item?.date?.let { Jalali.display(it) } ?: initialDate) }
     var priority by remember(item?.id) { mutableIntStateOf(item?.priority ?: 2) }
     var selectedStatus by remember(item?.id) { mutableStateOf(item?.status ?: status) }
+    val alarm = remember(item?.id) { AlarmFormState(item?.alarmAt ?: 0L) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ثبت اقدام" else "ویرایش اقدام") },
@@ -542,11 +544,12 @@ private fun DailyTaskDialog(
                         )
                     }
                 }
+                AlarmFields(alarm)
             }
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && Jalali.parse(date) != null,
+                enabled = title.isNotBlank() && Jalali.parse(date) != null && alarm.valid(),
                 onClick = {
                     onSave(DailyTaskEntity(
                         id = item?.id ?: 0,
@@ -556,7 +559,8 @@ private fun DailyTaskDialog(
                         date = Jalali.parse(date)!!.toString(),
                         category = category,
                         status = selectedStatus,
-                        priority = priority
+                        priority = priority,
+                        alarmAt = alarm.timestamp()
                     ))
                 }
             ) { Text("ذخیره") }
@@ -649,6 +653,7 @@ private fun StudyDialog(
     var keyPoints by remember(item?.id) { mutableStateOf(item?.keyPoints.orEmpty()) }
     var headings by remember(item?.id) { mutableStateOf(item?.headings.orEmpty()) }
     var summary by remember(item?.id) { mutableStateOf(item?.summary.orEmpty()) }
+    val alarm = remember(item?.id) { AlarmFormState(item?.alarmAt ?: 0L) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (item == null) "ثبت ${studyKindLabel(kind)}" else "ویرایش منبع") },
@@ -659,10 +664,11 @@ private fun StudyDialog(
                 OutlinedTextField(keyPoints, { keyPoints = it }, label = { Text("نکات مهم") }, minLines = 2)
                 OutlinedTextField(headings, { headings = it }, label = { Text("سرفصل‌ها") }, minLines = 2)
                 OutlinedTextField(summary, { summary = it }, label = { Text("خلاصه مطلب") }, minLines = 2)
+                AlarmFields(alarm)
             }
         },
         confirmButton = {
-            TextButton(enabled = topic.isNotBlank() && Jalali.parse(date) != null, onClick = {
+            TextButton(enabled = topic.isNotBlank() && Jalali.parse(date) != null && alarm.valid(), onClick = {
                 onSave(StudyEntryEntity(
                     id = item?.id ?: 0,
                     kind = kind,
@@ -670,7 +676,8 @@ private fun StudyDialog(
                     readDate = Jalali.parse(date)!!.toString(),
                     keyPoints = keyPoints.trim(),
                     headings = headings.trim(),
-                    summary = summary.trim()
+                    summary = summary.trim(),
+                        alarmAt = alarm.timestamp()
                 ))
             }) { Text("ذخیره") }
         },
@@ -767,6 +774,7 @@ private fun ExerciseDialog(
     var duration by remember(item?.id) { mutableStateOf(item?.durationMinutes?.takeIf { it > 0 }?.toString().orEmpty()) }
     var count by remember(item?.id) { mutableStateOf(item?.count?.takeIf { it > 0 }?.toString().orEmpty()) }
     var note by remember(item?.id) { mutableStateOf(item?.note.orEmpty()) }
+    val alarm = remember(item?.id) { AlarmFormState(item?.alarmAt ?: 0L) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت ${exerciseLabel(type)}") },
@@ -776,17 +784,19 @@ private fun ExerciseDialog(
                 OutlinedTextField(duration, { duration = it }, label = { Text("زمان (دقیقه)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(count, { count = it }, label = { Text("تعداد") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(note, { note = it }, label = { Text("یادداشت (اختیاری)") }, minLines = 2)
+                AlarmFields(alarm)
             }
         },
         confirmButton = {
-            TextButton(enabled = Jalali.parse(date) != null, onClick = {
+            TextButton(enabled = Jalali.parse(date) != null && alarm.valid(), onClick = {
                 onSave(ExerciseEntryEntity(
                     id = item?.id ?: 0,
                     type = type,
                     exerciseDate = Jalali.parse(date)!!.toString(),
                     durationMinutes = duration.toIntOrNull() ?: 0,
                     count = count.toIntOrNull() ?: 0,
-                    note = note.trim()
+                    note = note.trim(),
+                        alarmAt = alarm.timestamp()
                 ))
             }) { Text("ذخیره") }
         },
@@ -796,44 +806,38 @@ private fun ExerciseDialog(
 
 @Composable
 private fun ReportsScreen(onBack: () -> Unit, onExport: (ReportRequest) -> Unit) {
-    var module by remember { mutableStateOf("DAILY") }
+    var module by remember { mutableStateOf("ALL") }
     var period by remember { mutableStateOf("DAY") }
     var anchor by remember { mutableStateOf(Jalali.today()) }
+    var status by remember { mutableStateOf("ALL") }
+    var category by remember { mutableStateOf("ALL") }
+    var kind by remember { mutableStateOf("ALL") }
     Column(Modifier.fillMaxSize()) {
         PageHeader("گزارش‌گیری PDF", onBack)
-        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("نوع گزارش", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("DAILY", "STUDY", "EXERCISE").forEach {
-                    FilterChip(selected = module == it, onClick = { module = it }, label = { Text(moduleLabel(it), fontSize = 11.sp) })
-                }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ReportChoice("شاخه", module, listOf("ALL" to "تمام فعالیت‌ها", "DAILY" to moduleLabel("DAILY"), "STUDY" to moduleLabel("STUDY"), "EXERCISE" to moduleLabel("EXERCISE"))) { module = it; status = "ALL"; category = "ALL"; kind = "ALL" }
+            if (module == "DAILY") {
+                ReportChoice("وضعیت اقدام", status, listOf("ALL" to "همه وضعیت‌ها") + listOf("PLANNED","DONE","MISSED").map { it to statusLabel(it) }) { status = it }
+                ReportChoice("نوع اقدام", category, listOf("ALL" to "همه اقدامات", "WORK" to "کاری", "PERSONAL" to "شخصی")) { category = it }
             }
-            Text("بازه گزارش", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("DAY", "WEEK", "MONTH").forEach {
-                    FilterChip(selected = period == it, onClick = { period = it }, label = { Text(periodLabel(it)) })
-                }
+            if (module == "STUDY") ReportChoice("منبع مطالعه", kind, listOf("ALL" to "همه منابع") + listOf("BOOK","ARTICLE","NOTES","AUDIO").map { it to studyKindLabel(it) }) { kind = it }
+            if (module == "EXERCISE") ReportChoice("نوع ورزش", kind, listOf("ALL" to "همه ورزش‌ها") + listOf("WALKING","RUNNING","HANDSTAND_PUSHUP","SIT_UP","PULL_UP","PLANK").map { it to exerciseLabel(it) }) { kind = it }
+            ReportChoice("بازه گزارش", period, listOf("DAY","WEEK","MONTH").map { it to periodLabel(it) }) { period = it }
+            OutlinedTextField(anchor, { anchor = it }, label = { Text("تاریخ مرجع شمسی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { onExport(ReportRequest(module, period, Jalali.parse(anchor)!!.toString(), status, category, kind)) }, enabled = Jalali.parse(anchor) != null, modifier = Modifier.fillMaxWidth()) { Text("ساخت و ذخیره گزارش PDF جدولی") }
+        }
+    }
+}
+
+@Composable
+private fun ReportChoice(label: String, value: String, options: List<Pair<String,String>>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(label + ": " + (options.firstOrNull { it.first == value }?.second ?: "")) }
+        androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(option.second) }, onClick = { onSelect(option.first); expanded = false })
             }
-            OutlinedTextField(
-                value = anchor,
-                onValueChange = { anchor = it },
-                label = { Text("تاریخ مرجع شمسی") },
-                supportingText = { Text("برای گزارش هفتگی یا ماهانه، یک تاریخ از همان بازه وارد کن.") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = { onExport(ReportRequest(module, period, Jalali.parse(anchor)!!.toString())) },
-                enabled = Jalali.parse(anchor) != null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("ساخت و ذخیره گزارش PDF")
-            }
-            Text(
-                "گزارش روزانه، هفتگی و ماهانه شامل اطلاعات ثبت‌شده در همان بازه است. گزارش مطالعاتی، موضوع، نکات مهم، سرفصل‌ها و خلاصه را درج می‌کند.",
-                color = Color.Gray,
-                fontSize = 12.sp
-            )
         }
     }
 }
