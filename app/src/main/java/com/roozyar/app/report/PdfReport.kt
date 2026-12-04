@@ -63,6 +63,7 @@ object ReportBuilder {
             "DAILY" -> {
                 val rows = dao.dailyBetween(start.toString(), end.toString())
                 output += "تعداد اقدامات ثبت‌شده: ${rows.size}"
+                output += "موضوع | تاریخ | دسته | وضعیت | اولویت"
                 if (rows.isEmpty()) output += "در این بازه اقدامی ثبت نشده است."
                 rows.forEachIndexed { index, item ->
                     output += dailyLines(index + 1, item)
@@ -71,6 +72,7 @@ object ReportBuilder {
             "STUDY" -> {
                 val rows = dao.studyBetween(start.toString(), end.toString())
                 output += "تعداد منابع مطالعاتی ثبت‌شده: ${rows.size}"
+                output += "موضوع | نوع منبع | تاریخ قرائت | نکات مهم | سرفصل‌ها | خلاصه"
                 if (rows.isEmpty()) output += "در این بازه منبعی ثبت نشده است."
                 rows.forEachIndexed { index, item ->
                     output += studyLines(index + 1, item)
@@ -79,6 +81,7 @@ object ReportBuilder {
             "EXERCISE" -> {
                 val rows = dao.exerciseBetween(start.toString(), end.toString())
                 output += "تعداد نوبت‌های ورزشی ثبت‌شده: ${rows.size}"
+                output += "فعالیت | تاریخ | زمان (دقیقه) | تعداد"
                 if (rows.isEmpty()) output += "در این بازه فعالیت ورزشی ثبت نشده است."
                 rows.forEachIndexed { index, item ->
                     output += exerciseLines(index + 1, item)
